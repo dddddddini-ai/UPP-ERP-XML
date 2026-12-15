@@ -29,7 +29,7 @@ jobs:
           outdir = "_analysis_extract"
           os.makedirs(outdir, exist_ok=True)
           inventory = ["ИНВЕНТАРИЗАЦИЯ АРХИВОВ", ""]
-          keywords = ["Организац","Подразделен","Номенклатур","Контрагент","Партнер","Договор","Склад","ВводОстатков","Остатки","КурсыВалют","Единиц","Валюта","НДС","Взаиморасчет","Хозрасчетный","ОсновныхСредств","НематериальныхАктивов","Структура","НачальныхОстатков","КурсыВалют","Регистры"]
+          keywords = ["Организац","Подразделен","Номенклатур","Контрагент","Партнер","Договор","Склад","ВводОстатков","Остатки","КурсыВалют","Единиц","Валюта","НДС","Взаиморасчет","Хозрасчетный","ОсновныхСредств","НематериальныхАктивов","Структура","НачальныхОстатков","КурсыВалют","Регистры","Документ","Регистр"]
           for name in ["УПП.zip", "ЕРП.zip"]:
               data = urllib.request.urlopen(base + urllib.request.quote(name), timeout=120).read()
               inventory += [f"АРХИВ: {name}", f"Размер ZIP: {len(data)}", f"SHA256: {hashlib.sha256(data).hexdigest()}"]
@@ -41,7 +41,7 @@ jobs:
               for info in infos:
                   if PurePosixPath(info.filename).suffix.lower() != ".xml": continue
                   raw = z.open(info)
-                  objects, props, counts, stack = [], [], {}, []
+                  objects, props, values, counts, stack = [], [], [], {}, []
                   version = ""
                   for event, elem in ET.iterparse(raw, events=("start","end")):
                       if event == "start":
@@ -55,6 +55,8 @@ jobs:
                               objects.append((f.get("Ref",""),f.get("Имя",""),f.get("Description",""),f.get("Тип",""),f.get("Синоним",""),f.get("Owner",""),f.get("Parent","")))
                           elif elem.tag == "CatalogObject.Свойства":
                               props.append((f.get("Owner",""),f.get("Имя",""),f.get("Description",""),f.get("Вид",""),f.get("ТипыСтрокой","")))
+                          elif elem.tag == "CatalogObject.Значения":
+                              values.append((f.get("Owner",""),f.get("Имя",""),f.get("Description",""),f.get("Код","")))
                           if len(stack)>1:
                               stack[-2].remove(elem); elem.clear()
                       stack.pop()
@@ -66,6 +68,8 @@ jobs:
                   report += ["\t".join(o[:5]) for o in selected]
                   report += ["", "PROPERTIES FOR SELECTED OBJECTS: OwnerRef\tИмя\tDescription\tВид\tТип"]
                   report += ["\t".join(p) for p in props if p[0] in selected_refs]
+                  report += ["", "ENUM VALUES: OwnerRef\\tИмя\\tDescription\\tКод"]
+                  report += ["\\t".join(v) for v in values if v[0] in selected_refs]
                   report += ["", "RECORD COUNTS"]
                   report += [f"{v}\t{k}" for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0]))]
                   dest = "UPP_TARGETED_METADATA.txt" if name == "УПП.zip" else "ERP_TARGETED_METADATA.txt"
