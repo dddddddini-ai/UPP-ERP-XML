@@ -70,6 +70,56 @@ jobs:
                   report += [f"{v}\t{k}" for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0]))]
                   dest = "UPP_TARGETED_METADATA.txt" if name == "УПП.zip" else "ERP_TARGETED_METADATA.txt"
                   with open(os.path.join(outdir,dest),"w",encoding="utf-8") as f: f.write("\n".join(report))
+          rule_files = ["UPP_ERP_01_Полная_выгрузка_рабочая","UPP_ERP_02_Только_остатки_рабочая.xml","02_УПП_ERP_ТОЛЬКО_ОСТАТКИ_ИСПРАВЛЕННЫЕ.xml"]
+          rule_report = ["RULES INVENTORY"]
+          def walk_rules(node, group=""):
+              for child in list(node):
+                  if child.tag == "Группа":
+                      label = child.findtext("Наименование") or child.get("Имя") or ""
+                      yield from walk_rules(child, group + "/" + label)
+                  elif child.tag == "Правило":
+                      yield group, child
+          for rule_file in rule_files:
+              try:
+                  xml_data = urllib.request.urlopen(base + urllib.request.quote(rule_file), timeout=120).read()
+                  rr = ET.fromstring(xml_data)
+              except Exception as e:
+                  rule_report += [f"FILE ERROR {rule_file}: {e}", ""]
+                  continue
+              rule_report += ["", "### "+rule_file, "NAME: "+(rr.findtext("Наименование") or ""), "SOURCE: "+(rr.findtext("Источник") or ""), "TARGET: "+(rr.findtext("Приемник") or "")]
+              for section in ["ПравилаКонвертацииОбъектов","ПравилаВыгрузкиДанных"]:
+                  node = rr.find(section)
+                  if node is None: continue
+                  rule_report += ["", "SECTION "+section]
+                  for group, rule in walk_rules(node):
+                      name2 = rule.findtext("Наименование") or ""
+                      src = rule.findtext("Источник") or ""
+                      dst = rule.findtext("Приемник") or ""
+                      sync = rule.findtext("СинхронизироватьПоИдентификатору") or ""
+                      mode = rule.findtext("СпособОтбораДанных") or ""
+                      key_fields = []
+                      for prop in rule.findall("./Свойства/Свойство[@Поиск='true']"):
+                          dest = prop.find("Приемник")
+                          if dest is not None and dest.get("Имя"): key_fields.append(dest.get("Имя"))
+                      scripts = []
+                      for tag in ["ПередВыгрузкой","ПередОбработкойПравила","ПередОбработкойВыгрузки","ПослеЗагрузки"]:
+                          val = rule.findtext(tag)
+                          if val: scripts.append(tag+"="+str(len(val)))
+                      rule_report.append("\t".join([group,name2,src,dst,"sync="+sync,"mode="+mode,"search="+",".join(key_fields),"scripts="+",".join(scripts)]))
+              rule_report += ["", "ALGORITHMS WITH ORG/DEPARTMENT LOGIC"]
+              for alg in rr.findall(".//Алгоритм"):
+                  aname = alg.get("Имя") or ""
+                  code = "".join(alg.itertext())
+                  if any(x in code for x in ["Параметры.Организации","РазрешенныеКодыПодр","Подразделение В","Подразделение.В","Организация В"]):
+                      snippets = [ln.strip() for ln in code.splitlines() if any(x in ln for x in ["Параметры.Организации","РазрешенныеКодыПодр","Подразделение","Организация В"])]
+                      rule_report.append("ALG "+aname+" len="+str(len(code))+" :: "+" | ".join(snippets[:12]))
+              rule_report += ["", "QUERIES WITH ORG/DEPARTMENT FIELDS"]
+              for q in rr.findall(".//Запрос"):
+                  qname = q.get("Имя") or ""
+                  qtext = q.findtext("Текст") or ""
+                  if "Организация" in qtext or "Подразделение" in qtext:
+                      rule_report.append("QUERY "+qname+" len="+str(len(qtext))+" org="+str(qtext.count("Организация"))+" dept="+str(qtext.count("Подразделение")))
+          with open(os.path.join(outdir,"RULES_ANALYSIS.txt"),"w",encoding="utf-8") as f: f.write("\n".join(rule_report))
           with open(os.path.join(outdir,"ARCHIVE_INVENTORY.txt"),"w",encoding="utf-8") as f: f.write("\n".join(inventory))
           PY
 
