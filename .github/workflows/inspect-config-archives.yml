@@ -29,14 +29,14 @@ jobs:
           outdir = "_analysis_extract"
           os.makedirs(outdir, exist_ok=True)
           inventory = ["ИНВЕНТАРИЗАЦИЯ АРХИВОВ", ""]
-          keywords = ["Организац","Подразделен","Номенклатур","Контрагент","Партнер","Договор","Склад","ВводОстатков","Остатки","КурсыВалют","Единиц","Валюта","НДС","Взаиморасчет","Хозрасчетный","ОсновныхСредств","НематериальныхАктивов"]
+          keywords = ["Организац","Подразделен","Номенклатур","Контрагент","Партнер","Договор","Склад","ВводОстатков","Остатки","КурсыВалют","Единиц","Валюта","НДС","Взаиморасчет","Хозрасчетный","ОсновныхСредств","НематериальныхАктивов","Структура","НачальныхОстатков","КурсыВалют","Регистры"]
           for name in ["УПП.zip", "ЕРП.zip"]:
               data = urllib.request.urlopen(base + urllib.request.quote(name), timeout=120).read()
               inventory += [f"АРХИВ: {name}", f"Размер ZIP: {len(data)}", f"SHA256: {hashlib.sha256(data).hexdigest()}"]
               z = zipfile.ZipFile(io.BytesIO(data))
               infos = [i for i in z.infolist() if not i.is_dir()]
               inventory.append(f"Файлов: {len(infos)}")
-              for i in infos: inventory.append(f"{i.file_size}\\t{i.filename}")
+              for i in infos: inventory.append(f"{i.file_size}\t{i.filename}")
               inventory.append("")
               for info in infos:
                   if PurePosixPath(info.filename).suffix.lower() != ".xml": continue
@@ -62,15 +62,15 @@ jobs:
                   obj_by_ref = {o[0]:o for o in objects}
                   selected = [o for o in objects if any(k.lower() in (o[1]+" "+o[2]+" "+o[3]+" "+o[4]).lower() for k in keywords)]
                   selected_refs = {o[0] for o in selected}
-                  report = [name.replace(".zip","")+" TARGETED METADATA", f"Configuration version: {version}", f"Metadata objects total: {len(objects)}", f"Properties total: {len(props)}", "", "OBJECTS: Ref\\tИмя\\tDescription\\tТип\\tСиноним"]
-                  report += ["\\t".join(o[:5]) for o in selected]
-                  report += ["", "PROPERTIES FOR SELECTED OBJECTS: OwnerRef\\tИмя\\tDescription\\tВид\\tТип"]
-                  report += ["\\t".join(p) for p in props if p[0] in selected_refs]
+                  report = [name.replace(".zip","")+" TARGETED METADATA", f"Configuration version: {version}", f"Metadata objects total: {len(objects)}", f"Properties total: {len(props)}", "", "OBJECTS: Ref\tИмя\tDescription\tТип\tСиноним"]
+                  report += ["\t".join(o[:5]) for o in selected]
+                  report += ["", "PROPERTIES FOR SELECTED OBJECTS: OwnerRef\tИмя\tDescription\tВид\tТип"]
+                  report += ["\t".join(p) for p in props if p[0] in selected_refs]
                   report += ["", "RECORD COUNTS"]
-                  report += [f"{v}\\t{k}" for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0]))]
+                  report += [f"{v}\t{k}" for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0]))]
                   dest = "UPP_TARGETED_METADATA.txt" if name == "УПП.zip" else "ERP_TARGETED_METADATA.txt"
-                  with open(os.path.join(outdir,dest),"w",encoding="utf-8") as f: f.write("\\n".join(report))
-          with open(os.path.join(outdir,"ARCHIVE_INVENTORY.txt"),"w",encoding="utf-8") as f: f.write("\\n".join(inventory))
+                  with open(os.path.join(outdir,dest),"w",encoding="utf-8") as f: f.write("\n".join(report))
+          with open(os.path.join(outdir,"ARCHIVE_INVENTORY.txt"),"w",encoding="utf-8") as f: f.write("\n".join(inventory))
           PY
 
       - name: Commit extracted reports
