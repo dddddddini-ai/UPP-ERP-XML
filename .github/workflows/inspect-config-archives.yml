@@ -130,20 +130,18 @@ jobs:
                   evidence.append(f"FILE {bi.filename} bytes={bi.file_size}")
                   suffix = PurePosixPath(bi.filename).suffix.lower()
                   if suffix == ".xml" and bi.file_size <= 100*1024*1024:
-                      raw = bz.open(bi)
-                      stack = []
-                      for event, elem in ET.iterparse(raw, events=("start","end")):
-                          if event == "start":
-                              stack.append(elem); continue
-                          if elem.tag.startswith(("Документ.","Справочник.","Регистр")):
-                              vals = [(c.tag,(c.text or "").strip()) for c in list(elem) if len(c)==0]
-                              joined = " ".join(v for _,v in vals)
-                              if any(x in joined for x in ["Эстеро","000000001","000000022","000000023","000000035","000000044"]):
-                                  evidence.append("RECORD "+elem.tag+" :: "+" | ".join(k+"="+v for k,v in vals if v)[:2500])
-                              if len(stack)>1:
-                                  stack[-2].remove(elem); elem.clear()
-                          stack.pop()
-                      raw.close()
+                      raw_bytes = bz.read(bi)
+                      raw_text = raw_bytes.decode("utf-8",errors="replace")
+                      evidence.append("XML HEADER: "+raw_text[:1200].replace("\\n"," ") )
+                      for needle in ["Эстеро-продукт","Эстеро Енисейская","000000001","000000022","000000023","000000035","000000044"]:
+                          start = 0
+                          found = 0
+                          while True:
+                              pos = raw_text.find(needle,start)
+                              if pos < 0 or found >= 8: break
+                              evidence.append("MATCH "+needle+" :: "+raw_text[max(0,pos-350):pos+650].replace("\\n"," "))
+                              start = pos + len(needle)
+                              found += 1
                   elif suffix in [".txt",".csv",".mxl"] and bi.file_size <= 20*1024*1024:
                       raw = bz.read(bi).decode("utf-8",errors="replace")
                       for line in raw.splitlines():
