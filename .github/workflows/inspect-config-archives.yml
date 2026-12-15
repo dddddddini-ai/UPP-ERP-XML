@@ -119,6 +119,39 @@ jobs:
                   qtext = q.findtext("Текст") or ""
                   if "Организация" in qtext or "Подразделение" in qtext:
                       rule_report.append("QUERY "+qname+" len="+str(len(qtext))+" org="+str(qtext.count("Организация"))+" dept="+str(qtext.count("Подразделение")))
+          balance_name = "остатки 13-12-2026.zip"
+          evidence = ["BALANCE ARCHIVE EVIDENCE"]
+          try:
+              bdata = urllib.request.urlopen(base + urllib.request.quote(balance_name), timeout=120).read()
+              bz = zipfile.ZipFile(io.BytesIO(bdata))
+              evidence += [f"ZIP bytes: {len(bdata)}", f"SHA256: {hashlib.sha256(bdata).hexdigest()}"]
+              for bi in bz.infolist():
+                  if bi.is_dir(): continue
+                  evidence.append(f"FILE {bi.filename} bytes={bi.file_size}")
+                  suffix = PurePosixPath(bi.filename).suffix.lower()
+                  if suffix == ".xml" and bi.file_size <= 100*1024*1024:
+                      raw = bz.open(bi)
+                      stack = []
+                      for event, elem in ET.iterparse(raw, events=("start","end")):
+                          if event == "start":
+                              stack.append(elem); continue
+                          if elem.tag.startswith(("Документ.","Справочник.","Регистр")):
+                              vals = [(c.tag,(c.text or "").strip()) for c in list(elem) if len(c)==0]
+                              joined = " ".join(v for _,v in vals)
+                              if any(x in joined for x in ["Эстеро","000000001","000000022","000000023","000000035","000000044"]):
+                                  evidence.append("RECORD "+elem.tag+" :: "+" | ".join(k+"="+v for k,v in vals if v)[:2500])
+                              if len(stack)>1:
+                                  stack[-2].remove(elem); elem.clear()
+                          stack.pop()
+                      raw.close()
+                  elif suffix in [".txt",".csv",".mxl"] and bi.file_size <= 20*1024*1024:
+                      raw = bz.read(bi).decode("utf-8",errors="replace")
+                      for line in raw.splitlines():
+                          if any(x in line for x in ["Эстеро","000000001","000000022","000000023","000000035","000000044"]):
+                              evidence.append(line[:2500])
+          except Exception as e:
+              evidence.append("BALANCE ARCHIVE ERROR: "+str(e))
+          with open(os.path.join(outdir,"BALANCE_SOURCE_EVIDENCE.txt"),"w",encoding="utf-8") as f: f.write("\n".join(evidence))
           with open(os.path.join(outdir,"RULES_ANALYSIS.txt"),"w",encoding="utf-8") as f: f.write("\n".join(rule_report))
           with open(os.path.join(outdir,"ARCHIVE_INVENTORY.txt"),"w",encoding="utf-8") as f: f.write("\n".join(inventory))
           PY
