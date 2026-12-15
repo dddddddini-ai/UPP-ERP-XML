@@ -22,52 +22,69 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
-          import urllib.request, zipfile, io, os, hashlib
+          import urllib.request, zipfile, io, os, hashlib, xml.etree.ElementTree as ET, re
           from pathlib import PurePosixPath
-
           base = "https://raw.githubusercontent.com/dddddddini-ai/UPP-ERP-XML/main/"
-          archives = ["УПП.zip", "ЕРП.zip"]
           outdir = "_analysis_extract"
           os.makedirs(outdir, exist_ok=True)
-          lines = ["АНАЛИЗ ZIP-АРХИВОВ", ""]
-          allowed = {".xml", ".bsl", ".txt", ".json", ".mdo", ".html", ".js", ".sql", ".md", ".xsd", ".yaml", ".yml"}
-          max_files, max_bytes = 500, 35 * 1024 * 1024
-          total_files = total_bytes = 0
-
-          for name in archives:
-              url = base + urllib.request.quote(name)
-              data = urllib.request.urlopen(url, timeout=90).read()
-              lines += [f"АРХИВ: {name}", f"Размер: {len(data)} байт", f"SHA256: {hashlib.sha256(data).hexdigest()}"]
+          inventory = ["ИНВЕНТАРИЗАЦИЯ АРХИВОВ", ""]
+          for name in ["УПП.zip", "ЕРП.zip"]:
+              data = urllib.request.urlopen(base + urllib.request.quote(name), timeout=120).read()
+              inventory += [f"АРХИВ: {name}", f"Размер ZIP: {len(data)}", f"SHA256: {hashlib.sha256(data).hexdigest()}"]
               z = zipfile.ZipFile(io.BytesIO(data))
               infos = [i for i in z.infolist() if not i.is_dir()]
-              lines.append(f"Файлов внутри: {len(infos)}")
-              for i in infos:
-                  lines.append(f"{i.file_size:>12}  {i.filename}")
-              lines.append("")
-              for info in infos:
-                  suffix = PurePosixPath(info.filename).suffix.lower()
-                  if suffix not in allowed or total_files >= max_files or total_bytes >= max_bytes:
-                      continue
-                  raw = z.read(info)
-                  if b"\x00" in raw[:4096]:
-                      continue
-                  try:
-                      text = raw.decode("utf-8-sig")
-                  except UnicodeDecodeError:
-                      try: text = raw.decode("cp1251")
-                      except UnicodeDecodeError: continue
-                  dest = os.path.join(outdir, name.replace(".zip",""), info.filename)
-                  os.makedirs(os.path.dirname(dest), exist_ok=True)
-                  with open(dest, "w", encoding="utf-8", newline="") as f: f.write(text)
-                  total_files += 1
-                  total_bytes += len(text.encode("utf-8"))
-          lines += [f"Извлечено текстовых файлов: {total_files}", f"Общий размер извлечённого текста: {total_bytes} байт"]
-          with open(os.path.join(outdir, "ARCHIVE_INVENTORY.txt"), "w", encoding="utf-8") as f:
-              f.write("\n".join(lines))
+              inventory.append(f"Файлов: {len(infos)}")
+              for i in infos: inventory.append(f"{i.file_size}\\t{i.filename}")
+              inventory.append("")
+              # Keep the UPP source XML intact for detailed reference.
+              if name == "УПП.zip":
+                  for info in infos:
+                      if PurePosixPath(info.filename).suffix.lower() == ".xml":
+                          raw = z.read(info)
+                          dest = os.path.join(outdir, "УПП", "УПП.xml")
+                          os.makedirs(os.path.dirname(dest), exist_ok=True)
+                          with open(dest, "wb") as f: f.write(raw)
+              # ERP XML is too large to commit; stream it and create a compact metadata inventory.
+              if name == "ЕРП.zip":
+                  for info in infos:
+                      if PurePosixPath(info.filename).suffix.lower() != ".xml": continue
+                      raw = z.open(info)
+                      counts, objects, field_counts = {}, [], {}
+                      root_name = ""
+                      for event, elem in ET.iterparse(raw, events=("start", "end")):
+                          if event == "start" and not root_name: root_name = elem.tag
+                          if event == "end":
+                              counts[elem.tag] = counts.get(elem.tag, 0) + 1
+                              if elem.tag.startswith("CatalogObject.") or elem.tag.startswith("DocumentObject.") or elem.tag.startswith("InformationRegisterRecordSet.") or elem.tag.startswith("AccumulationRegisterRecordSet."):
+                                  fields = {}
+                                  for child in list(elem):
+                                      if len(child) == 0 and child.text is not None:
+                                          fields[child.tag] = child.text.strip()
+                                      else:
+                                          field_counts[child.tag] = field_counts.get(child.tag, 0) + 1
+                                  name_value = fields.get("Имя") or fields.get("Description") or fields.get("Наименование") or ""
+                                  if name_value:
+                                      objects.append((elem.tag, name_value, fields.get("Тип",""), fields.get("Синоним",""), fields.get("Версия","")))
+                                  elem.clear()
+                              elif elem.tag not in ("Конфигурация",):
+                                  elem.clear()
+                      raw.close()
+                      report = ["ERP XML STREAM ANALYSIS", f"Root: {root_name}", "", "TOP LEVEL OBJECT COUNTS"]
+                      for k,v in sorted(counts.items(), key=lambda x:(-x[1],x[0]))[:300]:
+                          report.append(f"{v}\\t{k}")
+                      report += ["", "METADATA OBJECTS: type\\tname/description\\ttype\\tsynonym\\tversion"]
+                      for row in objects: report.append("\\t".join(row))
+                      report += ["", "CHILD FIELD COUNTS"]
+                      for k,v in sorted(field_counts.items(), key=lambda x:(-x[1],x[0]))[:300]:
+                          report.append(f"{v}\\t{k}")
+                      with open(os.path.join(outdir,"ERP_METADATA_REPORT.txt"),"w",encoding="utf-8") as f:
+                          f.write("\\n".join(report))
+          with open(os.path.join(outdir,"ARCHIVE_INVENTORY.txt"),"w",encoding="utf-8") as f:
+              f.write("\\n".join(inventory))
           PY
 
-      - name: Commit extracted text and inventory
+      - name: Commit extracted reports
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "Temporary: extract configuration archive text for analysis"
+          commit_message: "Temporary: extract configuration metadata for analysis"
           file_pattern: "_analysis_extract/**"
