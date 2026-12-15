@@ -37,52 +37,56 @@ jobs:
               inventory.append(f"Файлов: {len(infos)}")
               for i in infos: inventory.append(f"{i.file_size}\\t{i.filename}")
               inventory.append("")
-              if name == "УПП.zip":
-                  for info in infos:
-                      if PurePosixPath(info.filename).suffix.lower() == ".xml":
-                          raw = z.read(info)
-                          dest = os.path.join(outdir, "УПП", "УПП.xml")
-                          os.makedirs(os.path.dirname(dest), exist_ok=True)
-                          with open(dest, "wb") as f: f.write(raw)
-              if name == "ЕРП.zip":
-                  for info in infos:
-                      if PurePosixPath(info.filename).suffix.lower() != ".xml": continue
-                      raw = z.open(info)
-                      objects = []
-                      tag_counts = {}
-                      stack = []
-                      for event, elem in ET.iterparse(raw, events=("start", "end")):
+              for info in infos:
+                  if PurePosixPath(info.filename).suffix.lower() != ".xml": continue
+                  raw = z.open(info)
+                  if name == "ЕРП.zip":
+                      objects, counts, stack = [], {}, []
+                      for event, elem in ET.iterparse(raw, events=("start","end")):
                           if event == "start":
-                              stack.append(elem)
-                              continue
-                          tag_counts[elem.tag] = tag_counts.get(elem.tag, 0) + 1
+                              stack.append(elem); continue
+                          counts[elem.tag] = counts.get(elem.tag,0)+1
                           if elem.tag == "CatalogObject.Объекты":
-                              f = {}
-                              for child in list(elem):
-                                  if len(child) == 0:
-                                      f[child.tag] = (child.text or "").strip()
-                              objects.append((f.get("Ref",""), f.get("Имя",""), f.get("Description",""), f.get("Тип",""), f.get("Синоним",""), f.get("Owner",""), f.get("Parent","")))
-                          if elem.tag.startswith("CatalogObject.") and len(stack) > 1:
-                              stack[-2].remove(elem)
-                          elem.clear()
+                              f = {c.tag:(c.text or "").strip() for c in list(elem) if len(c)==0}
+                              objects.append((f.get("Ref",""),f.get("Имя",""),f.get("Description",""),f.get("Тип",""),f.get("Синоним",""),f.get("Owner",""),f.get("Parent","")))
+                          if elem.tag.startswith("CatalogObject.") and len(stack)>1:
+                              stack[-2].remove(elem); elem.clear()
                           stack.pop()
                       raw.close()
-                      report = ["ERP METADATA OBJECTS", "Configuration XML streamed; full XML intentionally not committed.", ""]
-                      report.append("Ref\\tИмя\\tDescription\\tТип\\tСиноним\\tOwner\\tParent")
-                      for row in objects:
-                          report.append("\\t".join(row))
-                      report += ["", "RECORD COUNTS"]
-                      for k,v in sorted(tag_counts.items(), key=lambda x:(-x[1],x[0])):
-                          if k.startswith("CatalogObject."):
-                              report.append(f"{v}\\t{k}")
-                      with open(os.path.join(outdir,"ERP_METADATA_OBJECTS.txt"),"w",encoding="utf-8") as f:
-                          f.write("\\n".join(report))
-          with open(os.path.join(outdir,"ARCHIVE_INVENTORY.txt"),"w",encoding="utf-8") as f:
-              f.write("\\n".join(inventory))
+                      report = ["ERP METADATA OBJECTS","Ref\\tИмя\\tDescription\\tТип\\tСиноним\\tOwner\\tParent"]
+                      report += ["\\t".join(row) for row in objects]
+                      report += ["","RECORD COUNTS"]
+                      report += [f"{v}\\t{k}" for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0])) if k.startswith("CatalogObject.")]
+                      with open(os.path.join(outdir,"ERP_METADATA_OBJECTS.txt"),"w",encoding="utf-8") as f: f.write("\\n".join(report))
+                  else:
+                      matches, counts, stack = [], {}, []
+                      needles = ["Эстеро","000000001","000000022","000000023","000000035","000000044"]
+                      for event, elem in ET.iterparse(raw, events=("start","end")):
+                          if event == "start":
+                              stack.append(elem); continue
+                          if elem.tag.startswith("CatalogObject."):
+                              counts[elem.tag] = counts.get(elem.tag,0)+1
+                              vals = [(c.tag,(c.text or "").strip()) for c in list(elem) if len(c)==0]
+                              joined = " ".join(v for _,v in vals)
+                              if any(n in joined for n in needles):
+                                  matches.append((elem.tag, vals))
+                              if len(stack)>1:
+                                  stack[-2].remove(elem); elem.clear()
+                          stack.pop()
+                      raw.close()
+                      report = ["UPP DATA RECORDS MATCHING ESTERO / ALLOWED CODES",""]
+                      for tag, vals in matches:
+                          report.append("### "+tag)
+                          report += [k+" = "+v for k,v in vals if v]
+                          report.append("")
+                      report += ["RECORD COUNTS"]
+                      report += [f"{v}\\t{k}" for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0]))]
+                      with open(os.path.join(outdir,"UPP_ESTERO_RECORDS.txt"),"w",encoding="utf-8") as f: f.write("\\n".join(report))
+          with open(os.path.join(outdir,"ARCHIVE_INVENTORY.txt"),"w",encoding="utf-8") as f: f.write("\\n".join(inventory))
           PY
 
       - name: Commit extracted reports
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "Temporary: create concise ERP metadata inventory"
+          commit_message: "Temporary: extract targeted UPP and ERP metadata"
           file_pattern: "_analysis_extract/**"
