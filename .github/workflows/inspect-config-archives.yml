@@ -66,8 +66,6 @@ jobs:
                                   if name_value:
                                       objects.append((elem.tag, name_value, fields.get("Тип",""), fields.get("Синоним",""), fields.get("Версия","")))
                                   elem.clear()
-                              elif elem.tag not in ("Конфигурация",):
-                                  elem.clear()
                       raw.close()
                       report = ["ERP XML STREAM ANALYSIS", f"Root: {root_name}", "", "TOP LEVEL OBJECT COUNTS"]
                       for k,v in sorted(counts.items(), key=lambda x:(-x[1],x[0]))[:300]:
