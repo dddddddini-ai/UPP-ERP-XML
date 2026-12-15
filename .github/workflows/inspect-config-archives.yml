@@ -133,6 +133,23 @@ jobs:
                       raw_bytes = bz.read(bi)
                       raw_text = raw_bytes.decode("utf-8",errors="replace")
                       evidence.append("XML HEADER: "+raw_text[:1200].replace("\\n"," ") )
+                      rules_end = raw_text.find("</ПравилаОбмена>")
+                      if rules_end >= 0:
+                          evidence.append("DATA SECTION START: "+raw_text[rules_end+len("</ПравилаОбмена>"):rules_end+len("</ПравилаОбмена>")+2500].replace("\\n"," "))
+                      import re
+                      for needle in ["Эстеро-продукт","ОП Эстеро","Эстеро Енисейская"]:
+                          positions = [m.start() for m in re.finditer(needle,raw_text)]
+                          evidence.append("TOTAL MATCHES "+needle+": "+str(len(positions)))
+                          for pos in positions[8:40]:
+                              ctx = raw_text[max(0,pos-700):pos+700].replace("\\n"," ")
+                              if 'Имя="Наименование"' in ctx or 'Имя="Код"' in ctx or 'Тип="СправочникСсылка.Организации"' in ctx:
+                                  evidence.append("DATA MATCH "+needle+" :: "+ctx)
+                      tag_counts = {}
+                      raw_stream = io.BytesIO(raw_bytes)
+                      for event, elem in ET.iterparse(raw_stream,events=("end",)):
+                          tag_counts[elem.tag] = tag_counts.get(elem.tag,0)+1
+                          elem.clear()
+                      evidence.append("XML TAG COUNTS: "+" | ".join(f"{k}={v}" for k,v in sorted(tag_counts.items(),key=lambda x:-x[1])[:100]))
                       for needle in ["Эстеро-продукт","Эстеро Енисейская","000000001","000000022","000000023","000000035","000000044"]:
                           start = 0
                           found = 0
